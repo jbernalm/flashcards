@@ -1,0 +1,296 @@
+// Entrada y salida de datos: sincronización con la hoja de Google,
+// importación de CSV, imágenes y copias de seguridad.
+'use strict';
+
+const Datos = (() => {
+  // ── Utilidades ────────────────────────────────────────────────
+  function hash(texto) {
+    // cyrb53: hash corto y estable para generar identificadores.
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < texto.length; i++) {
+      const c = texto.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 2654435761);
+      h2 = Math.imul(h2 ^ c, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+
+  function normaliza(s) {
+    return String(s).trim().toLowerCase()
+      .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '_');
+  }
+
+  const COLUMNAS = {
+    id: 'id', mazo: 'mazo', tema: 'mazo',
+    pregunta: 'pregunta', anverso: 'pregunta',
+    respuesta: 'respuesta', reverso: 'respuesta',
+    imagen_pregunta: 'imagen_pregunta', imagen_respuesta: 'imagen_respuesta',
+    etiquetas: 'etiquetas', inversa: 'inversa'
+  };
+
+  function limpiaMazo(m) {
+    return String(m || '').split('::').map((s) => s.trim()).filter(Boolean).join('::');
+  }
+
+  function esURL(s) { return /^https?:\/\//i.test(s || ''); }
+
+  // ── CSV ───────────────────────────────────────────────────────
+  function detectarSeparador(texto) {
+    const primera = texto.split(/\r?\n/, 1)[0] || '';
+    const cuenta = (c) => primera.split(c).length - 1;
+    const opciones = [[';', cuenta(';')], [',', cuenta(',')], ['\t', cuenta('\t')]];
+    opciones.sort((a, b) => b[1] - a[1]);
+    return opciones[0][1] > 0 ? opciones[0][0] : ',';
+  }
+
+  function leerCSV(texto) {
+    texto = texto.replace(/^﻿/, '');
+    const sep = detectarSeparador(texto);
+    const filas = [];
+    let fila = [], campo = '', comillas = false;
+    for (let i = 0; i < texto.length; i++) {
+      const c = texto[i];
+      if (comillas) {
+        if (c === '"') {
+          if (texto[i + 1] === '"') { campo += '"'; i++; } else comillas = false;
+        } else campo += c;
+      } else if (c === '"') comillas = true;
+      else if (c === sep) { fila.push(campo); campo = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && texto[i + 1] === '\n') i++;
+        fila.push(campo); filas.push(fila); fila = []; campo = '';
+      } else campo += c;
+    }
+    if (campo !== '' || fila.length) { fila.push(campo); filas.push(fila); }
+    return filas.filter((f) => f.some((x) => x.trim() !== ''));
+  }
+
+  // Convierte filas (con cabecera) en objetos con los nombres de columna estándar.
+  function filasAObjetos(filas, mazoPorDefecto) {
+    if (filas.length < 2) throw new Error('El archivo no tiene filas de tarjetas.');
+    const col = {};
+    filas[0].forEach((t, i) => {
+      const c = COLUMNAS[normaliza(t)];
+      if (c && !(c in col)) col[c] = i;
+    });
+    if (!('pregunta' in col) || !('respuesta' in col)) {
+      throw new Error('Faltan las columnas «pregunta» y «respuesta» en la primera fila.');
+    }
+    return filas.slice(1).map((f) => {
+      const v = (c) => (c in col ? String(f[col[c]] ?? '').trim() : '');
+      return {
+        id: v('id'), mazo: v('mazo') || mazoPorDefecto,
+        pregunta: v('pregunta'), respuesta: v('respuesta'),
+        imagen_pregunta: v('imagen_pregunta'), imagen_respuesta: v('imagen_respuesta'),
+        etiquetas: v('etiquetas'), inversa: v('inversa')
+      };
+    });
+  }
+
+  // Objetos de fila → tarjetas definitivas (con id estable y tarjeta inversa).
+  function aTarjetas(filas, origen) {
+    const resultado = [];
+    const usados = new Set();
+    filas.forEach((f, orden) => {
+      if (!f.pregunta && !f.imagen_pregunta) return;
+      const mazo = limpiaMazo(f.mazo) || 'Sin mazo';
+      let id = f.id ? `${origen === 'hoja' ? 'h' : 'c'}:${f.id}`
+        : `${origen === 'hoja' ? 'h' : 'c'}#${hash(mazo + '|' + f.pregunta + '|' + f.imagen_pregunta)}`;
+      while (usados.has(id)) id += '+';
+      usados.add(id);
+      const base = {
+        id, origen, orden, mazo,
+        pregunta: f.pregunta || '', respuesta: f.respuesta || '',
+        imgP: f.imagen_pregunta || '', imgR: f.imagen_respuesta || '',
+        etiquetas: (f.etiquetas || '').split(/[,;]/).map((s) => s.trim()).filter(Boolean)
+      };
+      resultado.push(base);
+      if (/^(s[ií]|si|x|1|true|verdadero)$/i.test((f.inversa || '').trim())) {
+        resultado.push({
+          ...base, id: id + '~inv', inversaDe: id,
+          pregunta: base.respuesta, respuesta: base.pregunta, imgP: base.imgR, imgR: base.imgP
+        });
+      }
+    });
+    return resultado;
+  }
+
+  // ── Imágenes ──────────────────────────────────────────────────
+  function base64ABlob(b64, tipo) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: tipo || 'application/octet-stream' });
+  }
+
+  function blobABase64(blob) {
+    return new Promise((resolver, rechazar) => {
+      const r = new FileReader();
+      r.onload = () => resolver(String(r.result).split(',')[1] || '');
+      r.onerror = () => rechazar(r.error);
+      r.readAsDataURL(blob);
+    });
+  }
+
+  // Reduce las imágenes grandes para que ocupen menos en el móvil.
+  async function reducir(blob) {
+    const LADO = 1600;
+    if (/gif|svg/.test(blob.type) || blob.size < 250 * 1024) return blob;
+    try {
+      const bmp = await createImageBitmap(blob);
+      const escala = Math.min(1, LADO / Math.max(bmp.width, bmp.height));
+      if (escala === 1 && blob.size < 600 * 1024) { bmp.close(); return blob; }
+      const w = Math.round(bmp.width * escala), h = Math.round(bmp.height * escala);
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(bmp, 0, 0, w, h);
+      bmp.close();
+      const salida = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+      return salida && salida.size < blob.size ? salida : blob;
+    } catch (e) {
+      return blob;
+    }
+  }
+
+  // ── Sincronización con la hoja de Google ─────────────────────
+  function urlScript(ajustes, extra) {
+    let u;
+    try { u = new URL(ajustes.url.trim()); } catch (e) {
+      throw new Error('La dirección del script no es válida.');
+    }
+    if (ajustes.clave) u.searchParams.set('clave', ajustes.clave);
+    Object.entries(extra || {}).forEach(([k, v]) => u.searchParams.set(k, v));
+    return u.toString();
+  }
+
+  async function pedir(url) {
+    let r;
+    try { r = await fetch(url, { redirect: 'follow', cache: 'no-store' }); } catch (e) {
+      throw new Error('No hay conexión o la dirección del script no responde.');
+    }
+    if (!r.ok) throw new Error(`El script respondió con un error (${r.status}).`);
+    let datos;
+    try { datos = await r.json(); } catch (e) {
+      throw new Error('La respuesta no es válida. ¿Publicaste el script con acceso para «Cualquier usuario»?');
+    }
+    if (datos.error) throw new Error(datos.error);
+    return datos;
+  }
+
+  async function sincronizar(ajustes, progreso) {
+    if (!ajustes.url) throw new Error('Primero pega la dirección del script en Ajustes.');
+    progreso = progreso || (() => {});
+    progreso('Leyendo la hoja…');
+    const datos = await pedir(urlScript(ajustes));
+    const nuevas = aTarjetas(datos.tarjetas || [], 'hoja');
+
+    const actuales = await DB.todos('tarjetas');
+    const deHoja = new Map(actuales.filter((t) => t.origen === 'hoja').map((t) => [t.id, t]));
+    const idsNuevos = new Set(nuevas.map((t) => t.id));
+    const eliminar = [...deHoja.keys()].filter((id) => !idsNuevos.has(id));
+    // Las tarjetas de ejemplo desaparecen con la primera sincronización.
+    actuales.filter((t) => t.origen === 'ejemplo').forEach((t) => eliminar.push(t.id));
+    let anadidas = 0, cambiadas = 0;
+    nuevas.forEach((t) => {
+      const a = deHoja.get(t.id);
+      if (!a) anadidas++;
+      else if (a.pregunta !== t.pregunta || a.respuesta !== t.respuesta || a.mazo !== t.mazo
+        || a.imgP !== t.imgP || a.imgR !== t.imgR) cambiadas++;
+    });
+    await DB.poner('tarjetas', nuevas);
+    if (eliminar.length) {
+      await DB.borrar('tarjetas', eliminar);
+      await DB.borrar('progreso', eliminar);
+    }
+
+    // Imágenes
+    const enDrive = datos.imagenes || {};
+    const todas = await DB.todos('tarjetas');
+    const referenciadas = new Set();
+    todas.forEach((t) => [t.imgP, t.imgR].forEach((n) => { if (n && !esURL(n)) referenciadas.add(n); }));
+    const guardadas = new Map((await DB.todos('imagenes')).map((i) => [i.nombre, i.actualizado || 0]));
+    const descargar = [...referenciadas].filter((n) => n in enDrive && (!guardadas.has(n) || guardadas.get(n) < enDrive[n]));
+    const faltan = [...referenciadas].filter((n) => !(n in enDrive) && !guardadas.has(n));
+
+    let descargadas = 0;
+    const LOTE = 4;
+    for (let i = 0; i < descargar.length; i += LOTE) {
+      progreso(`Descargando imágenes ${Math.min(i + LOTE, descargar.length)}/${descargar.length}…`);
+      const lote = descargar.slice(i, i + LOTE);
+      const r = await pedir(urlScript(ajustes, { accion: 'imagenes', nombres: lote.join('|') }));
+      const guardar = [];
+      for (const img of r.imagenes || []) {
+        if (img.error || !img.datos) { faltan.push(img.nombre); continue; }
+        const blob = await reducir(base64ABlob(img.datos, img.tipo));
+        guardar.push({ nombre: img.nombre, blob, actualizado: img.actualizado || Date.now() });
+      }
+      if (guardar.length) await DB.poner('imagenes', guardar);
+      descargadas += guardar.length;
+    }
+
+    // Borra las imágenes que ya no usa ninguna tarjeta.
+    const sobran = [...guardadas.keys()].filter((n) => !referenciadas.has(n));
+    if (sobran.length) await DB.borrar('imagenes', sobran);
+
+    return {
+      total: nuevas.length, anadidas, cambiadas, eliminadas: eliminar.length,
+      descargadas, faltan: [...new Set(faltan)], avisos: datos.avisos || [], libro: datos.libro || ''
+    };
+  }
+
+  // ── Importar CSV desde el móvil ──────────────────────────────
+  async function importarCSV(archivo) {
+    const texto = await archivo.text();
+    const mazo = archivo.name.replace(/\.[^.]+$/, '');
+    const tarjetas = aTarjetas(filasAObjetos(leerCSV(texto), mazo), 'csv');
+    if (!tarjetas.length) throw new Error('No he encontrado tarjetas en el archivo.');
+    const existentes = new Set(await DB.claves('tarjetas'));
+    const anadidas = tarjetas.filter((t) => !existentes.has(t.id)).length;
+    // Las importadas por CSV van detrás de las existentes.
+    const base = existentes.size;
+    tarjetas.forEach((t) => { t.orden += base; });
+    await DB.poner('tarjetas', tarjetas);
+    return { total: tarjetas.length, anadidas, actualizadas: tarjetas.length - anadidas };
+  }
+
+  // ── Copia de seguridad ───────────────────────────────────────
+  async function exportar(ajustes) {
+    const imagenes = [];
+    for (const img of await DB.todos('imagenes')) {
+      imagenes.push({ nombre: img.nombre, actualizado: img.actualizado, tipo: img.blob.type, datos: await blobABase64(img.blob) });
+    }
+    const copia = {
+      app: 'flashcards', formato: 1, fecha: new Date().toISOString(),
+      ajustes,
+      tarjetas: await DB.todos('tarjetas'),
+      progreso: await DB.todos('progreso'),
+      registro: await DB.todos('registro'),
+      imagenes
+    };
+    return new Blob([JSON.stringify(copia)], { type: 'application/json' });
+  }
+
+  async function restaurar(archivo) {
+    let copia;
+    try { copia = JSON.parse(await archivo.text()); } catch (e) {
+      throw new Error('El archivo no es una copia de seguridad válida.');
+    }
+    if (copia.app !== 'flashcards') throw new Error('El archivo no es una copia de seguridad de Flashcards.');
+    await DB.vaciar(['tarjetas', 'progreso', 'imagenes', 'registro']);
+    if (copia.tarjetas?.length) await DB.poner('tarjetas', copia.tarjetas);
+    if (copia.progreso?.length) await DB.poner('progreso', copia.progreso);
+    if (copia.registro?.length) await DB.poner('registro', copia.registro);
+    const imgs = (copia.imagenes || []).map((i) => ({
+      nombre: i.nombre, actualizado: i.actualizado, blob: base64ABlob(i.datos, i.tipo)
+    }));
+    if (imgs.length) await DB.poner('imagenes', imgs);
+    return copia.ajustes || null;
+  }
+
+  return { leerCSV, filasAObjetos, aTarjetas, sincronizar, importarCSV, exportar, restaurar, esURL, hash };
+})();

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="es" data-tema="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f1ea">
+<meta name="description" content="Flashcards para estudiar con repetición espaciada">
+<title>Flashcards</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ═════════ Inicio: lista de mazos ═════════ -->
+<section id="p-inicio" class="pantalla">
+  <header class="barra">
+    <h1>Flashcards</h1>
+    <button id="btn-sync" class="icono" aria-label="Sincronizar con la hoja">
+      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1"/><path d="M18.5 3v4.3h-4.3M5.5 21v-4.3h4.3"/></svg>
+    </button>
+  </header>
+  <main class="contenido">
+    <p id="estado-sync" class="estado-sync"></p>
+    <div id="resumen"></div>
+    <div id="lista-mazos" class="lista-mazos"></div>
+  </main>
+</section>
+
+<!-- ═════════ Mazo ═════════ -->
+<section id="p-mazo" class="pantalla" hidden>
+  <header class="barra">
+    <button class="icono atras" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 id="mazo-titulo"></h1>
+  </header>
+  <main class="contenido" id="mazo-contenido"></main>
+</section>
+
+<!-- ═════════ Estudio ═════════ -->
+<section id="p-estudio" class="pantalla" hidden>
+  <header class="barra">
+    <button class="icono atras" aria-label="Terminar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div id="est-contadores" class="contadores"></div>
+    <button id="btn-deshacer" class="icono" aria-label="Deshacer" disabled><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+  </header>
+  <main class="estudio">
+    <p id="est-mazo" class="est-mazo"></p>
+    <div id="tarjeta" class="tarjeta" role="button" tabindex="0" aria-label="Tarjeta. Toca para girar">
+      <div class="cara frente"><div class="cara-int" id="cara-frente"></div></div>
+      <div class="cara dorso"><div class="cara-int" id="cara-dorso"></div></div>
+    </div>
+    <div id="est-fin" class="est-fin" hidden></div>
+  </main>
+  <footer class="botonera" id="botonera">
+    <button id="btn-girar" class="boton principal grande">Mostrar respuesta</button>
+    <div id="notas" class="notas" hidden>
+      <button class="nota n1" data-nota="1"><span class="iv"></span>Otra vez</button>
+      <button class="nota n2" data-nota="2"><span class="iv"></span>Difícil</button>
+      <button class="nota n3" data-nota="3"><span class="iv"></span>Bien</button>
+      <button class="nota n4" data-nota="4"><span class="iv"></span>Fácil</button>
+    </div>
+    <div id="notas-libre" class="notas dos" hidden>
+      <button class="nota n1" data-libre="0">No la sabía</button>
+      <button class="nota n3" data-libre="1">La sabía</button>
+    </div>
+  </footer>
+</section>
+
+<!-- ═════════ Estadísticas ═════════ -->
+<section id="p-stats" class="pantalla" hidden>
+  <header class="barra"><h1>Estadísticas</h1></header>
+  <main class="contenido">
+    <label class="campo">
+      <span>Mazo</span>
+      <select id="stats-mazo"></select>
+    </label>
+    <div id="stats-contenido"></div>
+  </main>
+</section>
+
+<!-- ═════════ Ajustes ═════════ -->
+<section id="p-ajustes" class="pantalla" hidden>
+  <header class="barra"><h1>Ajustes</h1></header>
+  <main class="contenido">
+    <h2>Hoja de Google</h2>
+    <div class="bloque">
+      <label class="campo">
+        <span>Dirección del script (termina en /exec)</span>
+        <input id="aj-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
+      </label>
+      <label class="campo">
+        <span>Clave (solo si la pusiste en el script)</span>
+        <input id="aj-clave" type="text" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="interruptor">
+        <span>Sincronizar al abrir la app</span>
+        <input id="aj-sync-abrir" type="checkbox">
+      </label>
+      <button id="aj-sync" class="boton principal">Sincronizar ahora</button>
+      <p id="aj-ultima" class="ayuda-campo"></p>
+    </div>
+
+    <h2>Importar un archivo</h2>
+    <div class="bloque">
+      <p class="ayuda-campo">CSV con las columnas de la plantilla. Si no tiene columna «mazo», se usa el nombre del archivo. Las tarjetas importadas así no se borran al sincronizar.</p>
+      <button id="aj-csv" class="boton">Importar CSV…</button>
+      <input id="aj-csv-archivo" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden>
+    </div>
+
+    <h2>Estudio</h2>
+    <div class="bloque">
+      <label class="campo fila">
+        <span>Tarjetas nuevas al día (por mazo)</span>
+        <input id="aj-nuevas" type="number" min="0" max="999" inputmode="numeric">
+      </label>
+      <label class="campo fila">
+        <span>Máximo de repasos al día</span>
+        <input id="aj-repasos" type="number" min="1" max="9999" inputmode="numeric">
+      </label>
+      <label class="campo">
+        <span>Orden de las tarjetas nuevas</span>
+        <select id="aj-orden">
+          <option value="hoja">Como en la hoja</option>
+          <option value="azar">Al azar</option>
+        </select>
+      </label>
+      <label class="interruptor">
+        <span>Mostrar el intervalo en los botones</span>
+        <input id="aj-intervalos" type="checkbox">
+      </label>
+    </div>
+
+    <h2>Aspecto</h2>
+    <div class="bloque">
+      <div class="segmentado" id="aj-tema" role="radiogroup" aria-label="Tema">
+        <button data-tema="auto">Automático</button>
+        <button data-tema="claro">Claro</button>
+        <button data-tema="oscuro">Oscuro</button>
+      </div>
+    </div>
+
+    <h2>Copia de seguridad</h2>
+    <div class="bloque">
+      <p class="ayuda-campo">Guarda tarjetas, imágenes y progreso en un archivo, por si cambias de móvil o borras los datos de Chrome.</p>
+      <div class="dos-botones">
+        <button id="aj-exportar" class="boton">Exportar</button>
+        <button id="aj-restaurar" class="boton">Restaurar…</button>
+      </div>
+      <input id="aj-restaurar-archivo" type="file" accept=".json,application/json" hidden>
+    </div>
+
+    <h2>Borrar</h2>
+    <div class="bloque">
+      <div class="dos-botones">
+        <button id="aj-borrar-progreso" class="boton peligro">Borrar progreso</button>
+        <button id="aj-borrar-todo" class="boton peligro">Borrar todo</button>
+      </div>
+    </div>
+    <p id="aj-version" class="version"></p>
+  </main>
+</section>
+
+<!-- ═════════ Ayuda ═════════ -->
+<section id="p-ayuda" class="pantalla" hidden>
+  <header class="barra"><h1>Cómo funciona</h1></header>
+  <main class="contenido texto">
+    <h2>Estudiar</h2>
+    <p>Elige un mazo y pulsa <b>Estudiar</b>. Lee la pregunta, piensa la respuesta y toca la tarjeta para darle la vuelta. Después valora cómo te la sabías:</p>
+    <ul>
+      <li><b class="c1">Otra vez</b>: no te la sabías. Vuelve a salir en unos minutos.</li>
+      <li><b class="c2">Difícil</b>: la sacaste con esfuerzo. Sale antes de lo normal.</li>
+      <li><b class="c3">Bien</b>: te la sabías. El intervalo crece de forma normal.</li>
+      <li><b class="c4">Fácil</b>: la sabías sin pensar. El intervalo crece más.</li>
+    </ul>
+    <p>Encima de cada botón se ve cuándo volverá a salir la tarjeta. Cuanto mejor te la sepas, más tarda en volver: así repasas justo antes de olvidarla.</p>
+    <p>En la lista de mazos, los números indican <span class="cuenta nuevas">nuevas</span>, <span class="cuenta aprend">en aprendizaje</span> y <span class="cuenta repaso">repasos</span> pendientes hoy. El día de estudio empieza a las 04:00.</p>
+    <p><b>Repasar todo</b> te enseña todas las tarjetas del mazo al azar sin cambiar su programación; útil la víspera de un examen.</p>
+    <p>Toca una imagen para verla en grande. El botón <b>↶</b> deshace la última respuesta.</p>
+
+    <h2>Tu hoja de Google</h2>
+    <p>Cada pestaña es un mazo. Las pestañas que empiezan por <code>_</code> se ignoran. La primera fila lleva estos títulos (solo son obligatorios pregunta y respuesta):</p>
+    <ul>
+      <li><code>id</code>: déjalo vacío; el script lo rellena solo para no perder tu progreso si cambias el texto.</li>
+      <li><code>mazo</code>: opcional. Usa <code>::</code> para submazos, por ejemplo <code>Historia::Austrias</code>.</li>
+      <li><code>pregunta</code> y <code>respuesta</code>: admiten saltos de línea y <code>**negrita**</code>.</li>
+      <li><code>imagen_pregunta</code> e <code>imagen_respuesta</code>: nombre exacto del archivo en tu carpeta de imágenes de Drive (por ejemplo <code>lepanto.jpg</code>).</li>
+      <li><code>etiquetas</code>: opcional, separadas por comas.</li>
+      <li><code>inversa</code>: escribe <code>sí</code> para crear también la tarjeta al revés.</li>
+    </ul>
+    <p>Cuando cambies la hoja, pulsa el botón de sincronizar de la pantalla de inicio. Las imágenes se guardan en el móvil, así que después puedes estudiar sin conexión.</p>
+  </main>
+</section>
+
+<!-- ═════════ Barra de pestañas ═════════ -->
+<nav id="pestanas" class="pestanas">
+  <button data-ir="inicio" class="activa">
+    <svg viewBox="0 0 24 24"><rect x="4" y="7" width="13" height="13" rx="2"/><path d="M8 4h10a2 2 0 0 1 2 2v10"/></svg>Mazos
+  </button>
+  <button data-ir="stats">
+    <svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></svg>Estadísticas
+  </button>
+  <button data-ir="ajustes">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Ajustes
+  </button>
+  <button data-ir="ayuda">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg>Ayuda
+  </button>
+</nav>
+
+<!-- Visor de imágenes -->
+<div id="visor" class="visor" hidden>
+  <div class="visor-marco"><img alt=""></div>
+  <button class="icono visor-cerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+
+<!-- Diálogo -->
+<div id="dialogo" class="dialogo" hidden>
+  <div class="dialogo-caja" role="dialog" aria-modal="true">
+    <p id="dialogo-texto"></p>
+    <div class="dialogo-botones">
+      <button id="dialogo-no" class="boton">Cancelar</button>
+      <button id="dialogo-si" class="boton principal">Aceptar</button>
+    </div>
+  </div>
+</div>
+
+<div id="aviso" class="aviso" role="status" aria-live="polite"></div>
+
+<script src="db.js"></script>
+<script src="srs.js"></script>
+<script src="datos.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
