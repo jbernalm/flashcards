@@ -8,7 +8,7 @@ const PRINCIPALES = ['inicio', 'stats', 'ajustes', 'ayuda'];
 const AJUSTES_INICIALES = {
   url: '', clave: '', syncAlAbrir: true,
   nuevasDia: 20, maxRepasos: 200, orden: 'hoja', intervalos: true,
-  tema: 'auto', ultimaSync: 0
+  tema: 'auto', ultimaSync: 0, letraRespuesta: 22
 };
 
 const S = {
@@ -389,8 +389,10 @@ function mostrarTarjeta(t) {
   tarjeta.hidden = false;
   tarjeta.classList.add('sin-animacion');
   tarjeta.classList.remove('volteada');
-  $('cara-frente').innerHTML = htmlCara(t.pregunta, t.imgP);
-  $('cara-dorso').innerHTML = `<div class="pregunta-peq">${htmlCara(t.pregunta, t.imgP)}</div>${htmlCara(t.respuesta, t.imgR) || '<div class="txt">—</div>'}`;
+  const largo = (texto) => (texto || '').length > 160 || (texto || '').split('\n').length > 4;
+  $('cara-frente').innerHTML = `<div class="centrado${largo(t.pregunta) ? ' largo' : ''}">${htmlCara(t.pregunta, t.imgP)}</div>`;
+  $('cara-dorso').innerHTML = `<div class="centrado"><div class="pregunta-peq">${htmlCara(t.pregunta, t.imgP)}</div>`
+    + `<div class="resp${largo(t.respuesta) ? ' largo' : ''}">${htmlCara(t.respuesta, t.imgR) || '<div class="txt">—</div>'}</div></div>`;
   $('cara-frente').scrollTop = 0;
   $('cara-dorso').scrollTop = 0;
   void tarjeta.offsetWidth;
@@ -403,12 +405,37 @@ function mostrarTarjeta(t) {
   $('btn-girar').hidden = false;
   $('notas').hidden = true;
   $('notas-libre').hidden = true;
+  mostrarBotonesLetra(false);
   if (!s.libre) {
     const p = S.progreso.get(t.id) || SRS.nuevo(t.id);
     document.querySelectorAll('#notas .nota').forEach((b) => {
       b.querySelector('.iv').textContent = S.ajustes.intervalos ? SRS.textoIntervalo(p, +b.dataset.nota) : '';
     });
   }
+}
+
+const TAMANOS_LETRA = [14, 16, 18, 20, 22, 24, 26, 28];
+
+function aplicarLetra() {
+  const t = S.ajustes.letraRespuesta;
+  document.documentElement.style.setProperty('--letra-resp', `${t}px`);
+  $('btn-letra-menos').disabled = t <= TAMANOS_LETRA[0];
+  $('btn-letra-mas').disabled = t >= TAMANOS_LETRA[TAMANOS_LETRA.length - 1];
+}
+
+function cambiarLetra(paso) {
+  const actual = S.ajustes.letraRespuesta;
+  let i = TAMANOS_LETRA.findIndex((x) => x >= actual);
+  if (i < 0) i = TAMANOS_LETRA.length - 1;
+  i = Math.max(0, Math.min(TAMANOS_LETRA.length - 1, i + paso));
+  S.ajustes.letraRespuesta = TAMANOS_LETRA[i];
+  guardarAjustes();
+  aplicarLetra();
+}
+
+function mostrarBotonesLetra(visible) {
+  $('btn-letra-menos').hidden = !visible;
+  $('btn-letra-mas').hidden = !visible;
 }
 
 function girar() {
@@ -419,6 +446,7 @@ function girar() {
   if (s.volteada) {
     $('btn-girar').hidden = true;
     $(s.libre ? 'notas-libre' : 'notas').hidden = false;
+    mostrarBotonesLetra(true);
   }
 }
 
@@ -496,6 +524,7 @@ function pintarFin() {
   $('notas').hidden = true;
   $('notas-libre').hidden = true;
   $('est-mazo').textContent = '';
+  mostrarBotonesLetra(false);
   const minutos = Math.max(1, Math.round((Date.now() - s.inicio) / 60000));
   let texto;
   if (s.libre) texto = s.totalLibre ? 'Has repasado todo el mazo.' : 'Este mazo no tiene tarjetas.';
@@ -786,6 +815,8 @@ function enlazar() {
   $('tarjeta').addEventListener('click', girar);
   $('btn-girar').addEventListener('click', girar);
   $('btn-deshacer').addEventListener('click', deshacer);
+  $('btn-letra-menos').addEventListener('click', () => cambiarLetra(-1));
+  $('btn-letra-mas').addEventListener('click', () => cambiarLetra(1));
   document.querySelectorAll('#notas .nota').forEach((b) => b.addEventListener('click', () => responder(+b.dataset.nota)));
   document.querySelectorAll('#notas-libre .nota').forEach((b) => b.addEventListener('click', () => responderLibre(b.dataset.libre === '1')));
 
@@ -876,7 +907,7 @@ function enlazar() {
     if (!await confirmar('Se sustituirán todas tus tarjetas, imágenes y progreso por los de la copia. ¿Continuar?', 'Restaurar', true)) return;
     try {
       const aj = await Datos.restaurar(archivo);
-      if (aj) { S.ajustes = { ...AJUSTES_INICIALES, ...aj }; guardarAjustes(); aplicarTema(); }
+      if (aj) { S.ajustes = { ...AJUSTES_INICIALES, ...aj }; guardarAjustes(); aplicarTema(); aplicarLetra(); }
       await cargar();
       pintarAjustes();
       aviso('Copia restaurada.');
@@ -916,6 +947,7 @@ function registrarSW() {
 // ═════════ Arranque ═════════
 async function iniciar() {
   aplicarTema();
+  aplicarLetra();
   enlazar();
   history.replaceState({ p: 'inicio' }, '');
   try {
