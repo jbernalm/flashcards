@@ -7,8 +7,12 @@
 <meta name="description" content="Flashcards para estudiar con repetición espaciada">
 <title>Flashcards</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Flashcards">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -99,6 +103,11 @@
         <span>Sincronizar al abrir la app</span>
         <input id="aj-sync-abrir" type="checkbox">
       </label>
+      <label class="interruptor">
+        <span>Compartir el progreso con mis otros dispositivos</span>
+        <input id="aj-sync-progreso" type="checkbox">
+      </label>
+      <p class="ayuda-campo">El progreso se guarda en la hoja y se envía al abrir la app, al terminar de estudiar y al salir. Si estudias la misma tarjeta en dos dispositivos, cuenta la respuesta más reciente.</p>
       <button id="aj-sync" class="boton principal">Sincronizar ahora</button>
       <p id="aj-ultima" class="ayuda-campo"></p>
     </div>
@@ -178,7 +187,12 @@
     <p>Encima de cada botón se ve cuándo volverá a salir la tarjeta. Cuanto mejor te la sepas, más tarda en volver: así repasas justo antes de olvidarla.</p>
     <p>En la lista de mazos, los números indican <span class="cuenta nuevas">nuevas</span>, <span class="cuenta aprend">en aprendizaje</span> y <span class="cuenta repaso">repasos</span> pendientes hoy. El día de estudio empieza a las 04:00.</p>
     <p><b>Repasar todo</b> te enseña todas las tarjetas del mazo al azar sin cambiar su programación; útil la víspera de un examen.</p>
-    <p>Toca una imagen para verla en grande. El botón <b>↶</b> deshace la última respuesta.</p>
+    <p>Para ver una imagen en grande, toca la lupa de su esquina. El botón <b>↶</b> deshace la última respuesta y <b>A− / A+</b> cambian el tamaño de la letra de la respuesta.</p>
+    <p>Con teclado (por ejemplo, en el iPad): <b>espacio</b> gira la tarjeta, <b>1 a 4</b> valoran y <b>Ctrl+Z</b> deshace.</p>
+
+    <h2>Varios dispositivos</h2>
+    <p>Instala la app en cada dispositivo (en el iPad: Safari → Compartir → <b>Añadir a pantalla de inicio</b>) y pega en Ajustes la misma dirección del script. Con «Compartir el progreso» activado, todos llevan la misma programación, las mismas estadísticas y la misma racha. Los ajustes (tema, letra, tarjetas nuevas al día…) son de cada dispositivo.</p>
+    <p>Si estudias sin conexión, las respuestas se guardan y se envían cuando vuelve internet; en el inicio verás cuántas tarjetas faltan por enviar.</p>
 
     <h2>Tu hoja de Google</h2>
     <p>Cada pestaña es un mazo. Las pestañas que empiezan por <code>_</code> se ignoran. La primera fila lleva estos títulos (solo son obligatorios pregunta y respuesta):</p>

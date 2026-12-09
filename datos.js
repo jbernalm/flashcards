@@ -239,8 +239,142 @@ const Datos = (() => {
 
     return {
       total: nuevas.length, anadidas, cambiadas, eliminadas: eliminar.length,
-      descargadas, faltan: [...new Set(faltan)], avisos: datos.avisos || [], libro: datos.libro || ''
+      descargadas, faltan: [...new Set(faltan)], avisos: datos.avisos || [], libro: datos.libro || '',
+      script: datos.script || 1
     };
+  }
+
+  // ── Progreso compartido entre dispositivos ───────────────────
+  const CLAVE_DISP = 'flashcards.dispositivo';
+  const CLAVE_EST = 'flashcards.syncProgreso';
+
+  function idDispositivo() {
+    let id = localStorage.getItem(CLAVE_DISP);
+    if (!id) {
+      id = 'd' + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem(CLAVE_DISP, id);
+    }
+    return id;
+  }
+
+  function estadoProgreso() {
+    let e = {};
+    try { e = JSON.parse(localStorage.getItem(CLAVE_EST)) || {}; } catch (x) { /* vacío */ }
+    return { subidoHasta: 0, kSubido: 0, desde: 0, reinicio: 0, ...e };
+  }
+  function guardarEstadoProgreso(e) { localStorage.setItem(CLAVE_EST, JSON.stringify(e)); }
+
+  // Tras borrar datos o restaurar una copia: se vuelve a enviar y recibir todo.
+  function reiniciarEstadoProgreso() {
+    const e = estadoProgreso();
+    guardarEstadoProgreso({ ...e, subidoHasta: 0, desde: 0 });
+  }
+
+  const modDe = (p) => Number(p.mod ?? p.ultima ?? 0);
+
+  async function postScript(ajustes, cuerpo, keepalive = false) {
+    const texto = JSON.stringify({ ...cuerpo, clave: ajustes.clave || '' });
+    let r;
+    try {
+      r = await fetch(ajustes.url.trim(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: texto,
+        redirect: 'follow',
+        cache: 'no-store',
+        keepalive: keepalive && texto.length < 60000
+      });
+    } catch (e) {
+      throw new Error('No hay conexión o la dirección del script no responde.');
+    }
+    const respuesta = await r.text();
+    let d;
+    try { d = JSON.parse(respuesta); } catch (e) {
+      if (/doPost/i.test(respuesta)) throw new Error('Para compartir el progreso hay que actualizar el script de la hoja (Codigo.gs).');
+      throw new Error(`El script respondió con un error${r.ok ? '' : ` (${r.status})`}.`);
+    }
+    if (d.error) throw new Error(d.error);
+    return d;
+  }
+
+  async function porEnviar() {
+    const e = estadoProgreso();
+    const prog = (await DB.todos('progreso')).filter((p) => !p.remoto && modDe(p) > e.subidoHasta).length;
+    const reg = (await DB.todos('registro')).filter((r) => !r.disp && r.k > e.kSubido).length;
+    return Math.max(prog, reg);
+  }
+
+  async function sincronizarProgreso(ajustes, keepalive = false) {
+    const e = estadoProgreso();
+    const progreso = (await DB.todos('progreso')).filter((p) => !p.remoto && modDe(p) > e.subidoHasta);
+    const registroLocal = await DB.todos('registro');
+    const registro = registroLocal.filter((r) => !r.disp && r.k > e.kSubido);
+    const maxK = registroLocal.reduce((m, r) => Math.max(m, r.k || 0), e.kSubido);
+    const d = await postScript(ajustes, {
+      accion: 'progreso',
+      dispositivo: idDispositivo(),
+      reinicio: e.reinicio,
+      desde: e.desde,
+      progreso: progreso.map((p) => {
+        const o = { ...p, mod: modDe(p) };
+        delete o.remoto;
+        return o;
+      }),
+      registro: registro.map(({ k, t, id, nota, antes, iv, ms }) => ({ k, t, id, nota, antes, iv, ms }))
+    }, keepalive);
+
+    let borrado = false;
+    if (d.descartado || Number(d.reinicio) > e.reinicio) {
+      // El progreso se borró desde otro dispositivo: aquí también.
+      await DB.vaciar(['progreso', 'registro']);
+      borrado = true;
+    }
+
+    // Lo que llega de la hoja sustituye a lo local solo si es más reciente.
+    const locales = new Map((borrado ? [] : await DB.todos('progreso')).map((p) => [p.id, p]));
+    const aplicar = [];
+    for (const p of d.progreso || []) {
+      const id = String(p.id);
+      const l = locales.get(id);
+      if (l && modDe(l) >= Number(p.mod)) continue;
+      aplicar.push({
+        id, estado: String(p.estado), paso: Number(p.paso) || 0, intervalo: Number(p.intervalo) || 0,
+        facilidad: Number(p.facilidad) || SRS.CFG.facilidadInicial, vence: Number(p.vence) || 0,
+        reps: Number(p.reps) || 0, fallos: Number(p.fallos) || 0, ultima: Number(p.ultima) || 0,
+        mod: Number(p.mod) || 0, remoto: true
+      });
+    }
+    if (aplicar.length) await DB.poner('progreso', aplicar);
+
+    // Respuestas de los otros dispositivos, para estadísticas y racha.
+    const yaEstan = new Set((borrado ? [] : registroLocal).filter((r) => r.disp).map((r) => `${r.disp}|${r.t}|${r.id}`));
+    const ajenas = (d.registro || [])
+      .map((r) => ({
+        t: Number(r.t), id: String(r.id), nota: Number(r.nota), antes: String(r.antes),
+        iv: Number(r.iv) || 0, ms: Number(r.ms) || 0, disp: String(r.disp)
+      }))
+      .filter((r) => !yaEstan.has(`${r.disp}|${r.t}|${r.id}`));
+    if (ajenas.length) await DB.poner('registro', ajenas);
+
+    guardarEstadoProgreso({
+      subidoHasta: borrado ? Date.now() : progreso.reduce((m, p) => Math.max(m, modDe(p)), e.subidoHasta),
+      kSubido: maxK,
+      desde: Number(d.totalRegistro) || 0,
+      reinicio: Number(d.reinicio) || 0
+    });
+    return { enviadas: progreso.length, recibidas: aplicar.length, ajenas: ajenas.length, borrado };
+  }
+
+  async function borrarProgresoCompartido(ajustes) {
+    const d = await postScript(ajustes, { accion: 'borrarProgreso', dispositivo: idDispositivo() });
+    const registro = await DB.todos('registro');
+    const e = estadoProgreso();
+    guardarEstadoProgreso({
+      subidoHasta: Date.now(),
+      kSubido: registro.reduce((m, r) => Math.max(m, r.k || 0), e.kSubido),
+      desde: 0,
+      reinicio: Number(d.reinicio) || Date.now()
+    });
   }
 
   // ── Importar CSV desde el móvil ──────────────────────────────
@@ -292,5 +426,8 @@ const Datos = (() => {
     return copia.ajustes || null;
   }
 
-  return { leerCSV, filasAObjetos, aTarjetas, sincronizar, importarCSV, exportar, restaurar, esURL, hash };
+  return {
+    leerCSV, filasAObjetos, aTarjetas, sincronizar, importarCSV, exportar, restaurar, esURL, hash,
+    sincronizarProgreso, borrarProgresoCompartido, porEnviar, reiniciarEstadoProgreso
+  };
 })();

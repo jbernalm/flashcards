@@ -6,7 +6,7 @@ const ADELANTO = 20 * 60 * 1000; // se pueden adelantar tarjetas en aprendizaje 
 const PRINCIPALES = ['inicio', 'stats', 'ajustes', 'ayuda'];
 
 const AJUSTES_INICIALES = {
-  url: '', clave: '', syncAlAbrir: true,
+  url: '', clave: '', syncAlAbrir: true, syncProgreso: true,
   nuevasDia: 20, maxRepasos: 200, orden: 'hoja', intervalos: true,
   tema: 'auto', ultimaSync: 0, letraRespuesta: 22
 };
@@ -22,7 +22,10 @@ const S = {
   sesion: null,
   imgURLs: new Map(),
   sincronizando: false,
-  errorSync: ''
+  sincronizandoProgreso: false,
+  errorSync: '',
+  errorProgreso: '',
+  porEnviar: 0
 };
 
 // ═════════ Utilidades ═════════
@@ -122,10 +125,9 @@ function arbolMazos() {
 function hechasHoy(ruta, estadoAntes) {
   const hoy = SRS.inicioDia();
   let n = 0;
-  for (let i = S.registro.length - 1; i >= 0; i--) {
-    const r = S.registro[i];
-    if (r.t < hoy) break;
-    if (r.antes !== estadoAntes) continue;
+  // Incluye las respuestas de los otros dispositivos (pueden no estar en orden).
+  for (const r of S.registro) {
+    if (r.t < hoy || r.antes !== estadoAntes) continue;
     const t = S.tarjetas.get(r.id);
     if (t && enMazo(t, ruta)) n++;
   }
@@ -180,7 +182,11 @@ function irPestana(p) {
 
 function aplicarEstado(estado) {
   const p = estado?.p || 'inicio';
-  if (p !== 'estudio') S.sesion = null;
+  if (p !== 'estudio' && S.sesion) {
+    const huboRespuestas = S.sesion.hechas > 0 && !S.sesion.libre;
+    S.sesion = null;
+    if (huboRespuestas) sincronizarProgreso();
+  }
   if (p === 'estudio' && !S.sesion) { navegar('inicio', {}, true); return; }
   if (p === 'mazo') S.mazo = estado.ruta || '';
   S.pantalla = p;
@@ -205,16 +211,62 @@ function pintar() {
 // ═════════ Inicio ═════════
 function pintarEstadoSync() {
   const e = $('estado-sync');
-  e.classList.toggle('error', !!S.errorSync && !S.sincronizando);
   if (S.sincronizando) return;
-  if (S.errorSync) e.textContent = `No se pudo sincronizar: ${S.errorSync}`;
-  else if (S.ajustes.ultimaSync) e.textContent = `Sincronizado ${haceCuanto(S.ajustes.ultimaSync)}`;
-  else if (S.ajustes.url) e.textContent = 'Aún no se ha sincronizado';
-  else e.textContent = '';
+  const compartir = S.ajustes.url && S.ajustes.syncProgreso;
+  e.classList.toggle('error', !!(S.errorSync || (compartir && S.errorProgreso)));
+  let txt;
+  if (S.errorSync) txt = `No se pudo sincronizar: ${S.errorSync}`;
+  else if (S.ajustes.ultimaSync) txt = `Sincronizado ${haceCuanto(Math.max(S.ajustes.ultimaSync, compartir ? S.ajustes.ultimaSyncProgreso || 0 : 0))}`;
+  else if (S.ajustes.url) txt = 'Aún no se ha sincronizado';
+  else txt = '';
+  if (compartir && S.porEnviar) txt += ` · ${plural(S.porEnviar, 'tarjeta sin enviar', 'tarjetas sin enviar')}`;
+  if (compartir && S.errorProgreso && !S.errorSync) txt += `\nProgreso: ${S.errorProgreso}`;
+  e.textContent = txt;
+}
+
+async function actualizarPorEnviar() {
+  try { S.porEnviar = await Datos.porEnviar(); } catch (e) { /* sin datos */ }
+  if (S.pantalla === 'inicio') pintarEstadoSync();
+}
+
+async function cargarProgreso() {
+  const [progreso, registro] = await Promise.all([DB.todos('progreso'), DB.todos('registro')]);
+  S.progreso = new Map(progreso.map((p) => [p.id, p]));
+  S.registro = registro;
+}
+
+// Envía y recibe el progreso de estudio (si está activado).
+async function sincronizarProgreso({ keepalive = false, mostrar = false } = {}) {
+  if (!S.ajustes.url || !S.ajustes.syncProgreso || S.sincronizandoProgreso) return null;
+  if (!navigator.onLine) { actualizarPorEnviar(); return null; }
+  S.sincronizandoProgreso = true;
+  try {
+    const r = await Datos.sincronizarProgreso(S.ajustes, keepalive);
+    S.errorProgreso = '';
+    S.ajustes.ultimaSyncProgreso = Date.now();
+    guardarAjustes();
+    if (r.recibidas || r.ajenas || r.borrado) {
+      await cargarProgreso();
+      if (['inicio', 'mazo', 'stats'].includes(S.pantalla)) pintar();
+    }
+    if (r.borrado) aviso('El progreso se borró desde otro dispositivo, así que también se ha borrado aquí.', 6000);
+    else if (mostrar && r.recibidas) aviso(`Progreso de tus otros dispositivos: ${plural(r.recibidas, 'tarjeta actualizada', 'tarjetas actualizadas')}.`);
+    return r;
+  } catch (e) {
+    S.errorProgreso = e.message;
+    if (mostrar) aviso(e.message, 6000);
+    return null;
+  } finally {
+    S.sincronizandoProgreso = false;
+    await actualizarPorEnviar();
+    pintarEstadoSync();
+    pintarUltimaSync();
+  }
 }
 
 function pintarInicio() {
   pintarEstadoSync();
+  actualizarPorEnviar();
   const lista = $('lista-mazos'), resumen = $('resumen');
   if (!S.tarjetas.size) {
     resumen.innerHTML = '';
@@ -459,6 +511,8 @@ async function responder(nota) {
     const antes = S.progreso.get(t.id) || null;
     const base = antes || SRS.nuevo(t.id);
     const nuevo = SRS.responder(base, nota, ahora);
+    delete nuevo.remoto;
+    nuevo.mod = ahora;
     await DB.poner('progreso', nuevo);
     S.progreso.set(t.id, nuevo);
     const reg = { t: ahora, id: t.id, nota, antes: base.estado, iv: nuevo.intervalo, ms: Math.min(ahora - s.mostradaEn, 600000) };
@@ -496,8 +550,12 @@ async function deshacer() {
     if (s.libre) {
       s.cola = h.cola;
     } else {
-      if (h.antes) { await DB.poner('progreso', h.antes); S.progreso.set(h.id, h.antes); }
-      else { await DB.borrar('progreso', h.id); S.progreso.delete(h.id); }
+      // Se guarda como cambio nuevo para que también se deshaga en los otros dispositivos.
+      const restaurado = h.antes ? { ...h.antes } : SRS.nuevo(h.id);
+      delete restaurado.remoto;
+      restaurado.mod = Date.now();
+      await DB.poner('progreso', restaurado);
+      S.progreso.set(h.id, restaurado);
       await DB.borrar('registro', h.k);
       S.registro = S.registro.filter((r) => r.k !== h.k);
       s.ultimoId = null;
@@ -690,6 +748,7 @@ function pintarAjustes() {
   $('aj-url').value = a.url;
   $('aj-clave').value = a.clave;
   $('aj-sync-abrir').checked = a.syncAlAbrir;
+  $('aj-sync-progreso').checked = a.syncProgreso;
   $('aj-nuevas').value = a.nuevasDia;
   $('aj-repasos').value = a.maxRepasos;
   $('aj-orden').value = a.orden;
@@ -745,6 +804,17 @@ async function sincronizar(silencioso = false) {
     if (r.descargadas) partes.push(`${plural(r.descargadas, 'imagen descargada', 'imágenes descargadas')}.`);
     if (r.faltan.length) partes.push(`No encuentro en Drive: ${r.faltan.slice(0, 5).join(', ')}${r.faltan.length > 5 ? '…' : ''}`);
     r.avisos.forEach((a) => partes.push(a));
+    if (S.ajustes.syncProgreso) {
+      if (r.script < 2) {
+        S.errorProgreso = 'para compartir el progreso hay que actualizar el script de la hoja (Codigo.gs).';
+        partes.push('Para compartir el progreso entre dispositivos, actualiza el script de la hoja.');
+      } else {
+        estado('Sincronizando el progreso…');
+        const rp = await sincronizarProgreso();
+        if (!rp && S.errorProgreso) partes.push(`Progreso: ${S.errorProgreso}`);
+        else if (rp && rp.recibidas) partes.push(`Progreso de tus otros dispositivos: ${plural(rp.recibidas, 'tarjeta actualizada', 'tarjetas actualizadas')}.`);
+      }
+    }
     if (!silencioso || cambios || r.descargadas || r.faltan.length || r.avisos.length) {
       aviso(partes.join('\n'), r.faltan.length || r.avisos.length ? 7000 : 3500);
     }
@@ -855,6 +925,11 @@ function enlazar() {
   cambiar('aj-url', 'url', (v) => v.trim());
   cambiar('aj-clave', 'clave', (v) => v.trim());
   cambiar('aj-sync-abrir', 'syncAlAbrir');
+  $('aj-sync-progreso').addEventListener('change', () => {
+    S.ajustes.syncProgreso = $('aj-sync-progreso').checked;
+    guardarAjustes();
+    if (S.ajustes.syncProgreso) sincronizarProgreso({ mostrar: true });
+  });
   cambiar('aj-nuevas', 'nuevasDia', (v) => Math.max(0, Math.min(999, parseInt(v, 10) || 0)));
   cambiar('aj-repasos', 'maxRepasos', (v) => Math.max(1, Math.min(9999, parseInt(v, 10) || 200)));
   cambiar('aj-orden', 'orden');
@@ -908,6 +983,7 @@ function enlazar() {
     try {
       const aj = await Datos.restaurar(archivo);
       if (aj) { S.ajustes = { ...AJUSTES_INICIALES, ...aj }; guardarAjustes(); aplicarTema(); aplicarLetra(); }
+      Datos.reiniciarEstadoProgreso();
       await cargar();
       pintarAjustes();
       aviso('Copia restaurada.');
@@ -915,14 +991,26 @@ function enlazar() {
   });
 
   $('aj-borrar-progreso').addEventListener('click', async () => {
-    if (!await confirmar('Se borrará el progreso de todas las tarjetas y el historial de estadísticas. Las tarjetas se quedan. No se puede deshacer.', 'Borrar progreso', true)) return;
+    const compartido = S.ajustes.url && S.ajustes.syncProgreso;
+    const texto = compartido
+      ? 'Se borrará el progreso de todas las tarjetas y el historial de estadísticas en este dispositivo, en la hoja de Google y en tus otros dispositivos (cuando sincronicen). Las tarjetas se quedan. No se puede deshacer.'
+      : 'Se borrará el progreso de todas las tarjetas y el historial de estadísticas. Las tarjetas se quedan. No se puede deshacer.';
+    if (!await confirmar(texto, 'Borrar progreso', true)) return;
+    if (compartido) {
+      try { await Datos.borrarProgresoCompartido(S.ajustes); } catch (e) {
+        aviso(`No se pudo borrar en la hoja: ${e.message}\nNo se ha borrado nada. Inténtalo con conexión.`, 7000);
+        return;
+      }
+    }
     await DB.vaciar(['progreso', 'registro']);
     await cargar();
+    actualizarPorEnviar();
     aviso('Progreso borrado.');
   });
   $('aj-borrar-todo').addEventListener('click', async () => {
     if (!await confirmar('Se borrarán todas las tarjetas, imágenes, progreso y estadísticas de este móvil. Tu hoja de Google no se toca y la dirección del script se mantiene. No se puede deshacer.', 'Borrar todo', true)) return;
     await DB.vaciar(['tarjetas', 'progreso', 'imagenes', 'registro']);
+    Datos.reiniciarEstadoProgreso();
     S.ajustes.ultimaSync = 0;
     guardarAjustes();
     await cargar();
@@ -957,11 +1045,21 @@ async function iniciar() {
   }
   aplicarEstado({ p: 'inicio' });
   registrarSW();
-  if (S.ajustes.syncAlAbrir && S.ajustes.url && navigator.onLine) sincronizar(true);
-  // Refresca los contadores al volver a la app.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && (S.pantalla === 'inicio' || S.pantalla === 'mazo')) pintar();
+  if (S.ajustes.url && navigator.onLine) {
+    if (S.ajustes.syncAlAbrir) sincronizar(true);
+    else sincronizarProgreso();
+  }
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'hidden') {
+      // Al salir de la app se envía lo que falte (la petición sigue aunque se cierre).
+      if (S.ajustes.url && S.ajustes.syncProgreso && await Datos.porEnviar()) sincronizarProgreso({ keepalive: true });
+      return;
+    }
+    // Al volver: contadores al día y, si hace más de 2 min, progreso de los otros dispositivos.
+    if (S.pantalla === 'inicio' || S.pantalla === 'mazo') pintar();
+    if (Date.now() - (S.ajustes.ultimaSyncProgreso || 0) > 2 * 60 * 1000) sincronizarProgreso();
   });
+  window.addEventListener('online', () => sincronizarProgreso());
 }
 
 iniciar();

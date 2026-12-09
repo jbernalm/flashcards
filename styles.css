@@ -123,7 +123,7 @@ h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: v
 .dos-botones .boton { flex: 1; }
 
 /* ═════════ Inicio ═════════ */
-.estado-sync { margin: 0 4px 10px; font-size: 14px; color: var(--texto-2); min-height: 1em; }
+.estado-sync { margin: 0 4px 10px; font-size: 14px; color: var(--texto-2); min-height: 1em; white-space: pre-line; }
 .estado-sync.error { color: var(--peligro); }
 
 .resumen {
@@ -348,9 +348,53 @@ h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: v
 }
 .aviso.visible { opacity: 1; transform: none; }
 
+/* ═════════ Tablet (iPad) y pantallas anchas ═════════ */
+@media (hover: hover) {
+  .boton:hover, .mazo-fila:hover, .pestanas button:hover { filter: brightness(.97); }
+  .mazo-fila { cursor: pointer; }
+}
+
 @media (min-width: 700px) {
-  .pantalla { max-width: 640px; margin: 0 auto; }
-  .pestanas { max-width: 640px; margin: 0 auto; }
+  body { font-size: 18px; }
+  .pantalla { max-width: 760px; margin: 0 auto; }
+  .contenido { padding: 8px 28px 32px; }
+  .barra { padding-left: 28px; padding-right: 20px; min-height: 64px; }
+  .barra h1 { font-size: 26px; }
+  .pestanas { justify-content: center; }
+  .pestanas button { flex: 0 1 180px; flex-direction: row; gap: 8px; font-size: 15px; }
+  .mazo-fila { min-height: 64px; font-size: 19px; }
+  .cuentas { font-size: 18px; gap: 16px; }
+  .tarjetas-stats { grid-template-columns: repeat(4, 1fr); }
+
+  /* Estudio: más ancho y con más aire */
+  #p-estudio { max-width: 1000px; }
+  .estudio { padding: 4px 32px 16px; }
+  .est-mazo { font-size: 16px; }
+  .cara { border-radius: 28px; }
+  .cara-int { padding: 40px 48px; font-size: 28px; }
+  .cara-int .pregunta-peq { font-size: 18px; }
+  .resp { font-size: calc(var(--letra-resp, 22px) * 1.25); }
+  .cara-int .img-tarjeta { max-height: 46vh; }
+  .botonera { width: 100%; max-width: 760px; margin: 0 auto; padding: 6px 32px calc(20px + env(safe-area-inset-bottom)); }
+  .nota { min-height: 76px; font-size: 18px; border-radius: 16px; }
+  .nota .iv { font-size: 14px; }
+  .boton.grande { min-height: 64px; font-size: 20px; }
+  .contadores { font-size: 20px; gap: 22px; }
+  .aviso { left: 50%; right: auto; width: min(520px, calc(100% - 32px)); transform: translate(-50%, 10px); }
+  .aviso.visible { transform: translate(-50%, 0); }
+}
+
+/* Pantalla ancha (iPad en horizontal): mazos y estadísticas a dos columnas */
+@media (min-width: 1000px) {
+  #p-inicio, #p-stats { max-width: 1100px; }
+  #p-inicio .contenido {
+    display: grid; grid-template-columns: 340px 1fr; gap: 0 24px; align-items: start; align-content: start;
+  }
+  #p-inicio .estado-sync { grid-column: 1 / -1; }
+  #p-inicio #resumen { position: sticky; top: 72px; }
+  #p-inicio #lista-mazos:not(.lista-mazos) { grid-column: 1 / -1; }
+  #stats-contenido { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: start; }
+  #stats-contenido .tarjetas-stats { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tarjeta { transition: none; }
