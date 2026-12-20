@@ -55,6 +55,7 @@ function haceCuanto(t) {
   if (h < 24) return `hace ${h} h`;
   return `el ${fecha(t)}`;
 }
+function ico(nombre) { return `<svg class="i" aria-hidden="true"><use href="#i-${nombre}"/></svg>`; }
 function plural(n, uno, varios) { return `${num(n)} ${n === 1 ? uno : varios}`; }
 
 let temporizadorAviso;
@@ -71,9 +72,6 @@ function confirmar(texto, si = 'Aceptar', peligro = false) {
     $('dialogo-texto').textContent = texto;
     const bSi = $('dialogo-si'), bNo = $('dialogo-no');
     bSi.textContent = si;
-    bSi.classList.toggle('peligro', peligro);
-    bSi.style.background = peligro ? 'var(--peligro)' : '';
-    bSi.style.color = peligro ? '#fff' : '';
     $('dialogo').hidden = false;
     const cerrar = (v) => {
       $('dialogo').hidden = true;
@@ -87,9 +85,9 @@ function confirmar(texto, si = 'Aceptar', peligro = false) {
 
 function aplicarTema() {
   const t = S.ajustes.tema;
-  document.documentElement.dataset.tema = t;
   const oscuro = t === 'oscuro' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.querySelector('meta[name="theme-color"]').content = oscuro ? '#141619' : '#f4f1ea';
+  document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+  document.querySelector('meta[name="theme-color"]').content = oscuro ? '#121714' : '#ebdcc8';
 }
 
 // ═════════ Datos en memoria ═════════
@@ -273,7 +271,7 @@ function pintarInicio() {
     lista.className = '';
     lista.innerHTML = `
       <div class="vacio-inicio">
-        <svg viewBox="0 0 24 24"><rect x="4" y="7" width="13" height="13" rx="2"/><path d="M8 4h10a2 2 0 0 1 2 2v10"/></svg>
+        ${ico('cards')}
         <p>Aún no tienes tarjetas.</p>
         <p>Conecta tu hoja de Google o importa un CSV desde Ajustes.</p>
         <button class="boton principal" data-accion="ajustes">Ir a Ajustes</button>
@@ -303,10 +301,11 @@ function filasMazos(nodo, nivel) {
     const tieneHijos = hijo.hijos.size > 0;
     const abierto = !S.plegados.has(hijo.ruta);
     html += `
-      <div class="mazo-fila${nivel ? ' sub' : ''}" data-ruta="${esc(hijo.ruta)}" style="padding-left:${6 + nivel * 18}px">
+      <div class="mazo-fila${nivel ? ` sub nv${Math.min(nivel, 5)}` : ''}" data-ruta="${esc(hijo.ruta)}">
         <button class="plegar${tieneHijos ? (abierto ? ' abierto' : '') : ' vacio'}" data-plegar="${esc(hijo.ruta)}" aria-label="Mostrar u ocultar submazos">
-          <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          ${ico('caret-right')}
         </button>
+        <span class="ico-mazo">${ico(tieneHijos ? 'stack' : 'cards')}</span>
         <span class="nombre">${esc(hijo.nombre)}</span>
         ${htmlCuentas(pendientes(hijo.ruta))}
       </div>`;
@@ -429,7 +428,7 @@ function htmlCara(texto, img) {
   if (texto) h += `<div class="txt">${formato(texto)}</div>`;
   if (img) {
     h += `<span class="img-caja"><img class="img-tarjeta" data-img="${esc(img)}" alt="">`
-      + '<button class="lupa" aria-label="Ampliar imagen"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M10.5 8v5M8 10.5h5"/></svg></button></span>';
+      + `<button class="lupa" aria-label="Ampliar imagen">${ico('magnifying-glass-plus')}</button></span>`;
   }
   return h;
 }
@@ -591,7 +590,7 @@ function pintarFin() {
   const fin = $('est-fin');
   fin.hidden = false;
   fin.innerHTML = `
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16.5 9"/></svg>
+    ${ico('check-circle')}
     <h2>${s.hechas ? '¡Bien hecho!' : '¡Al día!'}</h2>
     ${s.hechas ? `<p>${plural(s.hechas, 'respuesta', 'respuestas')} en ${plural(minutos, 'minuto', 'minutos')}.</p>` : ''}
     <p>${texto}</p>
@@ -693,12 +692,17 @@ function pintarStats() {
   }
 
   const total = ids.size;
-  const barras = (datos, etiqueta, finas) => {
+  // Gráfica de barras del sistema de diseño: barras en oliva y la destacada (hoy) en ocre con su valor.
+  const barras = (datos, etiqueta, finas, destacada) => {
     const max = Math.max(1, ...datos.map((d) => d[1]));
-    return `<div class="barras${finas ? ' finas' : ''}">${datos.map(([e, n]) => `
-      <div class="col">${finas ? '' : `<span class="n">${n}</span>`}
-        <div class="b${n ? '' : ' cero'}" style="height:${Math.round(100 * n / max)}%" title="${n}"></div>
-        <span class="e">${etiqueta(e)}</span></div>`).join('')}</div>`;
+    return `<div class="barras${finas ? ' finas' : ''}">${datos.map(([e, n], i) => {
+      const dest = i === destacada ? ' dest' : '';
+      const valor = !finas || dest ? `<span class="n${dest}">${n}</span>` : '';
+      return `
+      <div class="col">${valor}
+        <div class="b${n ? '' : ' cero'}${n ? dest : ''} a${Math.round(100 * n / max)}" title="${n}"></div>
+        <span class="e${dest}">${etiqueta(e)}</span></div>`;
+    }).join('')}</div>`;
   };
   const DIAS = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
   const pct = (n) => (total ? (100 * n / total).toFixed(2) : 0);
@@ -712,27 +716,27 @@ function pintarStats() {
     </div>
     <div class="panel">
       <h3>Previsión: repasos los próximos 7 días</h3>
-      ${barras(previsión.map((n, i) => [i, n]), (i) => (i === 0 ? 'Hoy' : DIAS[new Date(SRS.dentroDeDias(i, ahora)).getDay()]))}
+      ${barras(previsión.map((n, i) => [i, n]), (i) => (i === 0 ? 'Hoy' : DIAS[new Date(SRS.dentroDeDias(i, ahora)).getDay()]), false, 0)}
     </div>
     <div class="panel">
       <h3>${plural(total, 'tarjeta', 'tarjetas')}</h3>
       <div class="reparto">
-        <i style="width:${pct(nuevas)}%;background:var(--c-nuevas)"></i>
-        <i style="width:${pct(aprend)}%;background:var(--c-aprend)"></i>
-        <i style="width:${pct(jovenes)}%;background:#7fbf8a"></i>
-        <i style="width:${pct(maduras)}%;background:var(--c-repaso)"></i>
+        <i class="r-nuevas" data-w="${pct(nuevas)}"></i>
+        <i class="r-aprend" data-w="${pct(aprend)}"></i>
+        <i class="r-jovenes" data-w="${pct(jovenes)}"></i>
+        <i class="r-maduras" data-w="${pct(maduras)}"></i>
       </div>
       <div class="leyenda">
-        <span style="--c:var(--c-nuevas)">Sin ver: ${num(nuevas)}</span>
-        <span style="--c:var(--c-aprend)">Aprendiendo: ${num(aprend)}</span>
-        <span style="--c:#7fbf8a">Jóvenes: ${num(jovenes)}</span>
-        <span style="--c:var(--c-repaso)">Dominadas: ${num(maduras)}</span>
+        <span class="r-nuevas">Sin ver: ${num(nuevas)}</span>
+        <span class="r-aprend">Aprendiendo: ${num(aprend)}</span>
+        <span class="r-jovenes">Jóvenes: ${num(jovenes)}</span>
+        <span class="r-maduras">Dominadas: ${num(maduras)}</span>
       </div>
       <p class="ayuda-campo">Jóvenes: intervalo de menos de 21 días. Dominadas: 21 días o más.</p>
     </div>
     <div class="panel">
       <h3>Actividad (14 días)</h3>
-      ${barras(actividad, (d) => d.getDate(), true)}
+      ${barras(actividad, (d) => d.getDate(), true, actividad.length - 1)}
     </div>
     <div class="panel">
       <h3>Las que más fallas</h3>
@@ -740,6 +744,8 @@ function pintarStats() {
         <li><span class="q">${esc(t.pregunta || t.imgP)}</span><span class="f">${f}×</span></li>`).join('')}</ul>`
         : '<p class="nada">Todavía no has fallado ninguna tarjeta en repaso.</p>'}
     </div>`;
+  // Anchos del reparto por CSSOM (la CSP no deja estilos en línea en el HTML).
+  $('stats-contenido').querySelectorAll('.reparto i').forEach((i) => { i.style.width = `${i.dataset.w}%`; });
 }
 
 // ═════════ Ajustes ═════════

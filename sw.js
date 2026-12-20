@@ -1,6 +1,6 @@
 // Funcionamiento sin conexión.
 // En cada cambio de la app, sube el número de VERSION (v1, v2, v3…).
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = 'flashcards-' + VERSION;
 const ARCHIVOS = [
   './',
@@ -14,7 +14,8 @@ const ARCHIVOS = [
   'icon-192.png',
   'icon-512.png',
   'icon-maskable-512.png',
-  'apple-touch-icon.png'
+  'apple-touch-icon.png',
+  'manrope.woff2'
 ];
 
 self.addEventListener('install', (ev) => {
