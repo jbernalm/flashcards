@@ -142,5 +142,5 @@ const SRS = (() => {
     return `${f(a)} ${a < 1.05 ? 'año' : 'años'}`;
   }
 
-  return { CFG, MIN, inicioDia, dentroDeDias, claveDia, nuevo, responder, textoIntervalo, textoDias };
+  return { CFG, MIN, inicioDia, dentroDeDias, claveDia, diasEntre, nuevo, responder, textoIntervalo, textoDias };
 })();

@@ -416,6 +416,97 @@ h2 .i { width: 18px; height: 18px; color: var(--c-tinta); }
 }
 .aviso.visible { opacity: 1; transform: none; }
 
+
+/* ═════════ v5: filtro de mazos, congelar, ver tarjetas y editor ═════════ */
+.filtro-mazos { margin-bottom: 16px; }
+.filtro-mazos .chips + .sub-filtro, .sub-filtro + .sub-filtro { margin-top: 10px; }
+.sub-filtro { display: flex; align-items: baseline; gap: 8px; }
+.sub-etq { flex: none; font-size: 12px; font-weight: 700; color: var(--c-tinta-suave); padding-top: 2px; }
+.sub-filtro .chips { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 6px; }
+.chip .i { width: 16px; height: 16px; }
+.chip.activo { --duo-c: var(--c-sobre-secundario); }
+.chip:disabled { opacity: .45; }
+
+/* Menú de la tarjeta en el estudio */
+.menu {
+  position: absolute; top: calc(100% - 4px); right: 8px; z-index: 20;
+  min-width: 220px; padding: 6px; background: var(--c-dominante);
+  border: 1px solid var(--c-borde); border-radius: 10px;
+}
+.menu button {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 12px;
+  border: 0; border-radius: 8px; background: none; text-align: left; font-weight: 700; color: var(--c-tinta);
+}
+.menu button:active { background: var(--c-secundario-tenue); }
+.menu .i { width: 22px; height: 22px; }
+
+/* Congelado */
+.ico-mazo.congelado { background: var(--c-secundario-tenue); color: var(--c-tinta-suave); }
+.etq-congelado { font-size: 12px; font-weight: 700; color: var(--c-tinta-suave); }
+.mazo-fila:has(.ico-mazo.congelado) .nombre { color: var(--c-tinta-suave); }
+.aviso-congelado {
+  display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px;
+  background: var(--c-superficie); border: 1px solid var(--c-borde); border-radius: 10px; padding: 12px;
+}
+.aviso-congelado > .i { width: 36px; height: 36px; padding: 6px; border-radius: 8px; background: var(--c-secundario-tenue); }
+.aviso-congelado b { font-size: 15px; }
+.aviso-congelado p { margin: 2px 0 0; color: var(--c-tinta-suave); font-size: 14px; }
+.mazo-acciones + .mazo-acciones { margin-top: 4px; }
+.mazo-acciones .boton-texto { justify-content: center; }
+.reparto .r-cong, .leyenda .r-cong::before { background: var(--c-borde); }
+.texto-congelado { color: var(--c-tinta-suave); }
+
+/* Ver tarjetas */
+.buscador {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; margin-bottom: 12px;
+  background: var(--c-superficie); border: 1px solid var(--c-borde); border-radius: 10px;
+}
+.buscador .i { width: 20px; height: 20px; color: var(--c-tinta-suave); }
+.buscador input { flex: 1; min-width: 0; border: 0; background: none; font-size: 16px; padding: 10px 0; outline: none; }
+.buscador:focus-within { outline: 2px solid var(--c-secundario); outline-offset: -1px; }
+#tarjetas-chips { margin-bottom: 12px; }
+.lista-tarjetas { background: var(--c-superficie); border: 1px solid var(--c-borde); border-radius: 10px; overflow: hidden; }
+.fila-tarjeta {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 12px;
+  border: 0; border-top: 1px solid var(--c-borde); background: none; text-align: left; color: var(--c-tinta);
+}
+.fila-tarjeta:first-child { border-top: 0; }
+.fila-tarjeta:active { background: var(--c-secundario-tenue); }
+.fila-tarjeta > .i { width: 18px; height: 18px; color: var(--c-tinta-suave); }
+.ft-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ft-texto b, .ft-texto span, .ft-texto small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-texto b { font-weight: 700; font-size: 15px; }
+.ft-texto span { font-size: 14px; color: var(--c-tinta-suave); }
+.ft-texto small { font-size: 12px; font-weight: 700; color: var(--c-acento-texto); }
+.fila-tarjeta.congelada b, .fila-tarjeta.congelada span { color: var(--c-tinta-suave); }
+.fila-tarjeta.congelada > .i { color: var(--c-tinta); }
+.vacio-lista { text-align: center; padding: 24px 0; }
+.lista-tarjetas + .nada { margin-top: 12px; text-align: center; }
+
+/* Editor */
+#ed-info .mazo-ruta { margin-bottom: 2px; }
+.ed-estado { margin: 0 4px 14px; font-size: 13px; color: var(--c-tinta-suave); }
+.campo textarea {
+  width: 100%; padding: 10px 12px; font: inherit; font-size: 16px; line-height: 1.45; resize: vertical;
+  border: 1px solid var(--c-borde); border-radius: 10px; background: var(--c-superficie); color: var(--c-tinta);
+}
+.campo textarea:focus { outline: 2px solid var(--c-secundario); outline-offset: -1px; }
+.campo textarea:disabled { opacity: .6; }
+.interruptor > span { display: flex; flex-direction: column; gap: 2px; }
+.interruptor > span b { font-weight: 700; }
+.interruptor > span small { font-size: 13px; color: var(--c-tinta-suave); }
+.interruptor input:disabled { opacity: .5; }
+.ed-notas { margin: 12px 4px 16px; }
+.ed-notas p { margin: 4px 0; font-size: 13px; color: var(--c-tinta-suave); }
+
+/* Las que más fallas: se pueden abrir */
+.dificiles li { padding: 0; }
+.dificiles li:first-child { padding-top: 0; }
+.dif-fila { display: flex; gap: 10px; width: 100%; padding: 10px 0; border: 0; background: none; text-align: left; color: var(--c-tinta); font-size: 15px; }
+.dificiles li:first-child .dif-fila { padding-top: 0; }
+#p-editar, #p-tarjetas { padding-bottom: env(safe-area-inset-bottom); }
+
 /* ═════════ Tablet (iPad) y pantallas anchas ═════════ */
 @media (hover: hover) {
   .boton:hover, .mazo-fila:hover, .chip:hover { filter: brightness(.97); }

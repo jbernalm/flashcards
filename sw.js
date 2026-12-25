@@ -1,6 +1,6 @@
 // Funcionamiento sin conexión.
 // En cada cambio de la app, sube el número de VERSION (v1, v2, v3…).
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = 'flashcards-' + VERSION;
 const ARCHIVOS = [
   './',

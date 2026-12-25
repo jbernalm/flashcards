@@ -188,6 +188,7 @@ const Datos = (() => {
     progreso('Leyendo la hoja…');
     const datos = await pedir(urlScript(ajustes));
     const nuevas = aTarjetas(datos.tarjetas || [], 'hoja');
+    aplicarEdiciones(nuevas);
 
     const actuales = await DB.todos('tarjetas');
     const deHoja = new Map(actuales.filter((t) => t.origen === 'hoja').map((t) => [t.id, t]));
@@ -341,7 +342,7 @@ const Datos = (() => {
         id, estado: String(p.estado), paso: Number(p.paso) || 0, intervalo: Number(p.intervalo) || 0,
         facilidad: Number(p.facilidad) || SRS.CFG.facilidadInicial, vence: Number(p.vence) || 0,
         reps: Number(p.reps) || 0, fallos: Number(p.fallos) || 0, ultima: Number(p.ultima) || 0,
-        mod: Number(p.mod) || 0, remoto: true
+        mod: Number(p.mod) || 0, congelada: esSi(p.congelada), remoto: true
       });
     }
     if (aplicar.length) await DB.poner('progreso', aplicar);
@@ -375,6 +376,88 @@ const Datos = (() => {
       desde: 0,
       reinicio: Number(d.reinicio) || Date.now()
     });
+  }
+
+  // ── Ediciones de tarjetas (desde la v5) ──────────────────────
+  // Las tarjetas de la hoja se editan en el móvil y el cambio se envía a la hoja
+  // (acción «editar» del script v3). Mientras no llega, se guarda en una cola y se
+  // vuelve a aplicar encima de lo que baja de la hoja, para no perderlo.
+  const CLAVE_EDIC = 'flashcards.ediciones';
+
+  function esSi(v) { return v === true || v === 1 || /^(1|true|s[ií])$/i.test(String(v ?? '').trim()); }
+
+  function leerEdiciones() {
+    let e;
+    try { e = JSON.parse(localStorage.getItem(CLAVE_EDIC)); } catch (x) { e = null; }
+    const limpio = {};
+    if (e && typeof e === 'object' && !Array.isArray(e)) {
+      for (const [id, v] of Object.entries(e)) {
+        if (!/^h:[^~]{1,200}$/.test(id) || !v || typeof v !== 'object') continue;
+        limpio[id] = { pregunta: String(v.pregunta ?? '').slice(0, 20000), respuesta: String(v.respuesta ?? '').slice(0, 20000), t: Number(v.t) || 0 };
+      }
+    }
+    return limpio;
+  }
+  function guardarEdiciones(e) { localStorage.setItem(CLAVE_EDIC, JSON.stringify(e)); }
+  function edicionesPendientes() { return Object.keys(leerEdiciones()).length; }
+
+  // ¿Se puede editar? Las de la hoja necesitan su id de la hoja (h:…).
+  function editable(t) {
+    if (!t) return false;
+    if (t.origen !== 'hoja') return true;
+    return /^h:[^~]+/.test(t.inversaDe || t.id);
+  }
+
+  // Guarda la edición en el móvil (y en la cola si es de la hoja). Devuelve las tarjetas cambiadas.
+  async function editarTarjeta(t, pregunta, respuesta) {
+    const baseId = t.inversaDe || t.id;
+    const base = await DB.obtener('tarjetas', baseId);
+    const inv = await DB.obtener('tarjetas', baseId + '~inv');
+    // Texto en el sentido de la fila de la hoja
+    const fila = t.inversaDe ? { pregunta: respuesta, respuesta: pregunta } : { pregunta, respuesta };
+    const cambiadas = [];
+    if (base) { base.pregunta = fila.pregunta; base.respuesta = fila.respuesta; cambiadas.push(base); }
+    if (inv) { inv.pregunta = fila.respuesta; inv.respuesta = fila.pregunta; cambiadas.push(inv); }
+    if (cambiadas.length) await DB.poner('tarjetas', cambiadas);
+    if (t.origen === 'hoja') {
+      const e = leerEdiciones();
+      e[baseId] = { ...fila, t: Date.now() };
+      guardarEdiciones(e);
+    }
+    return cambiadas;
+  }
+
+  // Aplica las ediciones pendientes encima de las tarjetas que bajan de la hoja.
+  function aplicarEdiciones(tarjetas) {
+    const e = leerEdiciones();
+    for (const t of tarjetas) {
+      const ed = e[t.inversaDe || t.id];
+      if (!ed) continue;
+      if (t.inversaDe) { t.pregunta = ed.respuesta; t.respuesta = ed.pregunta; }
+      else { t.pregunta = ed.pregunta; t.respuesta = ed.respuesta; }
+    }
+  }
+
+  // Envía la cola a la hoja. Devuelve cuántas se guardaron.
+  async function enviarEdiciones(ajustes) {
+    const e = leerEdiciones();
+    const ids = Object.keys(e);
+    if (!ids.length || !ajustes.url) return { enviadas: 0, faltan: 0 };
+    if ((ajustes.versionScript || 0) < 3) throw new Error('Para guardar las ediciones en la hoja hay que actualizar el script (Codigo.gs).');
+    const d = await postScript(ajustes, {
+      accion: 'editar',
+      ediciones: ids.map((id) => ({ id: id.slice(2), pregunta: e[id].pregunta, respuesta: e[id].respuesta }))
+    });
+    if (!(Number(d.script) >= 3)) throw new Error('Para guardar las ediciones en la hoja hay que actualizar el script (Codigo.gs).');
+    const hechas = new Set((d.hechas || []).map((x) => 'h:' + x));
+    const faltan = new Set((d.faltan || []).map((x) => 'h:' + x));
+    const quedan = leerEdiciones();
+    for (const id of ids) {
+      // Solo se quita si no se ha vuelto a editar mientras tanto.
+      if ((hechas.has(id) || faltan.has(id)) && quedan[id] && quedan[id].t === e[id].t) delete quedan[id];
+    }
+    guardarEdiciones(quedan);
+    return { enviadas: hechas.size, faltan: faltan.size };
   }
 
   // ── Importar CSV desde el móvil ──────────────────────────────
@@ -428,6 +511,7 @@ const Datos = (() => {
 
   return {
     leerCSV, filasAObjetos, aTarjetas, sincronizar, importarCSV, exportar, restaurar, esURL, hash,
-    sincronizarProgreso, borrarProgresoCompartido, porEnviar, reiniciarEstadoProgreso
+    sincronizarProgreso, borrarProgresoCompartido, porEnviar, reiniciarEstadoProgreso,
+    editable, editarTarjeta, enviarEdiciones, edicionesPendientes, esSi
   };
 })();
